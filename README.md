@@ -3,8 +3,8 @@ Contributors: GamerZ
 Donate link: https://lesterchan.net/site/donation/  
 Tags: poll, polls, vote, ajax, survey  
 Requires at least: 6.8  
-Tested up to: 7.1  
-Stable tag: 3.0.3  
+Tested up to: 7.2  
+Stable tag: 3.0.4  
 Requires PHP: 8.2  
 License: GPLv2 or later  
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -320,6 +320,10 @@ be. That class no longer exists, so the old snippet colours nothing.
 7. The Poll block in the editor: the preview is the real poll, and the sidebar picks which poll and whether to show the voting form or the result
 
 ## Changelog
+### 3.0.4
+* FIXED: Security. The `polls/v1` REST API returned a scheduled poll, one whose start date has not arrived, to anyone who asked for its id: the question, the answers and their running totals. The front end never shows such a poll. A scheduled poll is now the same 404 as a missing one for anyone who cannot manage polls, and `is_open` no longer reports it as open.
+* NOTE: Tested up to WordPress 7.2.
+
 ### 3.0.3
 * FIXED: A page that refreshes its polls from theme or plugin code could show the same poll twice. Since 3.0.0 the "Loading ..." placeholder beside each poll carried the `wp-polls` class as well as `wp-polls-loading`, so code that walks `.wp-polls` to find the polls on a page found every one twice, and the id it read off the placeholder, `polls-369-loading`, was taken as poll 369 again. The placeholder carries `wp-polls-loading` alone, as it did before 3.0.0.
 * NOTE: Custom CSS that addresses the spinner as `.wp-polls .wp-polls-spinner` no longer matches; `.wp-polls-loading .wp-polls-spinner` does.
@@ -408,6 +412,10 @@ be. That class no longer exists, so the old snippet colours nothing.
 * FIXED: The "maximum number of choices allowed" alert ended in a trailing space inside the translated string, and the script added a space of its own -- so the number was preceded by two. The space belongs to the script, which is the same in every language
 
 ## Upgrade Notice
+
+### 3.0.4
+
+Security fix: scheduled polls were readable through the REST API before their start date.
 
 ### 3.0.0
 
