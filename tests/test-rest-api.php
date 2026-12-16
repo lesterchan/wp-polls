@@ -155,6 +155,57 @@ class WP_Polls_REST_API_Test extends WP_Polls_TestCase {
 		$this->assertSame( 404, $response->get_status(), 'An id matching no poll is refused by the validator.' );
 	}
 
+	/**
+	 * A scheduled poll is not public yet, so a visitor cannot tell it from a missing one.
+	 *
+	 * @return void
+	 */
+	public function test_a_scheduled_poll_is_hidden_from_visitors() {
+		$poll_id = $this->make_poll(
+			array(
+				'pollq_question' => 'Not announced yet',
+				'pollq_active'   => -1,
+			)
+		);
+
+		foreach ( array( '', '/result' ) as $route ) {
+			$response = $this->request( 'GET', '/poll/' . $poll_id . $route );
+
+			$this->assertSame( 404, $response->get_status(), "GET /poll/<id>$route refuses a scheduled poll." );
+			$this->assertSame( 'wp_polls_no_such_poll', $response->get_data()['code'], 'With the same error as a poll that does not exist.' );
+			$this->assertStringNotContainsString( 'Not announced yet', wp_json_encode( $response->get_data() ), 'And without its question.' );
+		}
+
+		$response = $this->request(
+			'POST',
+			'/poll/' . $poll_id . '/vote',
+			array(
+				'answers' => array( 1 ),
+				'nonce'   => $this->poll_nonce( $poll_id ),
+			)
+		);
+
+		$this->assertSame( 404, $response->get_status(), 'Voting in it is refused the same way.' );
+	}
+
+	/**
+	 * Someone who manages polls can still read a scheduled one, and sees it as not open.
+	 *
+	 * @return void
+	 */
+	public function test_a_scheduled_poll_is_readable_by_a_poll_manager() {
+		$poll_id = $this->make_poll( array( 'pollq_active' => -1 ) );
+
+		$this->become_poll_admin();
+
+		$response = $this->request( 'GET', '/poll/' . $poll_id );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status(), 'An administrator can read it.' );
+		$this->assertFalse( $data['is_open'], 'A poll that has not started is not open.' );
+		$this->assertFalse( $data['can_vote'], 'So nobody is offered a form for it.' );
+	}
+
 	// --- voting ----------------------------------------------------------
 
 	/**

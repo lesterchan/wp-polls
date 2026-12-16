@@ -172,7 +172,9 @@ stops, the routes have become a replacement and somebody's site has broken.
 
 **Voting over REST takes the same `poll_<id>-nonce` the rendered form carries**,
 as a `nonce` parameter, and runs the same eligibility and repeat-vote checks.
-Reading is public, because a poll is public.
+Reading is public, because a poll is public, except a scheduled one
+(`pollq_active` -1): to anyone without the manage capability it is the same 404
+as a missing poll, matching the front end, which never lists it.
 
 ## Migrations, and why they are tested through a browser
 

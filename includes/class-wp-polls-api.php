@@ -114,11 +114,19 @@ class WP_Polls_API {
 	/**
 	 * Resolve an id to a poll, or the error the response should carry.
 	 *
+	 * A scheduled poll (`pollq_active` -1) is not public until its start time,
+	 * so to anyone who cannot manage polls it is the same 404 as a missing one;
+	 * a different answer would confirm which ids are scheduled.
+	 *
 	 * @param int $poll_id Poll being asked for.
 	 * @return object|WP_Error The poll's question row, or a 404.
 	 */
 	private function poll_or_404( $poll_id ) {
 		$poll = WP_Polls_Poll::get( $poll_id );
+
+		if ( null !== $poll && -1 === (int) $poll->pollq_active && ! current_user_can( WP_Polls_Admin::capability() ) ) {
+			$poll = null;
+		}
 
 		if ( null === $poll ) {
 			return new WP_Error(
@@ -145,12 +153,13 @@ class WP_Polls_API {
 			return $poll;
 		}
 
-		$voted = WP_Polls_Vote::check_voted( $poll_id );
+		$voted   = WP_Polls_Vote::check_voted( $poll_id );
+		$is_open = 1 === (int) $poll->pollq_active;
 
 		// A visitor who has already voted, or who is not allowed to, is sent the
 		// result rather than a form they cannot submit -- the same decision the
 		// shortcode makes when it renders the poll into a page.
-		$show_result = ! empty( $voted ) || ! WP_Polls_Vote::check_allowtovote() || ! (int) $poll->pollq_active;
+		$show_result = ! empty( $voted ) || ! WP_Polls_Vote::check_allowtovote() || ! $is_open;
 
 		$answers = array();
 
@@ -170,7 +179,7 @@ class WP_Polls_API {
 				'total_votes'  => (int) $poll->pollq_totalvotes,
 				'total_voters' => (int) $poll->pollq_totalvoters,
 				'multiple'     => (int) $poll->pollq_multiple,
-				'is_open'      => (bool) (int) $poll->pollq_active,
+				'is_open'      => $is_open,
 				'has_voted'    => ! empty( $voted ),
 				'can_vote'     => ! $show_result,
 				// The markup is returned as well as the data because a poll's
