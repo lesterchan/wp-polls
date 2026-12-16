@@ -112,7 +112,11 @@ test.describe( 'Stored XSS stays stored', () => {
 
 		expect( await pwned( page ) ).toBe( false );
 
-		await expect( page.locator( '.wp-list-table' ) ).toContainText( 'window.__pwned' );
+		// The question cell goes through wp_kses_post(), which since WordPress
+		// 7.2 drops a script element's text along with its tags, so the
+		// payload's text is not there to assert; the element is what matters.
+		await expect( page.locator( '.wp-list-table' ) ).toContainText( 'Hostile' );
+		await expect( page.locator( '.wp-list-table script' ) ).toHaveCount( 0 );
 		await expect( page.locator( '.wp-list-table img[onerror]' ) ).toHaveCount( 0 );
 	} );
 
