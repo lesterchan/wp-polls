@@ -9,7 +9,7 @@ Requires PHP: 8.2
 License: GPLv2 or later  
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Adds an AJAX poll system to your WordPress blog. You can also easily add a poll into your WordPress's blog post/page.
+Adds an AJAX poll system that you can easily add to any post or page on your WordPress blog.
 
 ## Description
 WP-Polls adds a poll to your site: a question, its answers, and a result bar that replaces the voting form once a visitor has voted, without a page reload. A poll can go in a post with a shortcode or a block, in a sidebar with the widget, or anywhere in your theme with a template tag.

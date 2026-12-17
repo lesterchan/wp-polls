@@ -2,7 +2,7 @@
 /**
  * Plugin Name: WP-Polls
  * Plugin URI: https://lesterchan.net/portfolio/programming/php/
- * Description: Adds an AJAX poll system to your WordPress blog. You can easily include a poll into your WordPress's blog post/page. WP-Polls is extremely customizable via templates and css styles and there are tons of options for you to choose to ensure that WP-Polls runs the way you wanted. It now supports multiple selection of answers.
+ * Description: Adds an AJAX poll system that you can easily add to any post or page on your WordPress blog.
  * Version: 3.0.4
  * Requires at least: 6.8
  * Requires PHP: 8.2
