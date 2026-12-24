@@ -4,7 +4,7 @@ Donate link: https://lesterchan.net/site/donation/
 Tags: poll, polls, vote, ajax, survey  
 Requires at least: 6.8  
 Tested up to: 7.2  
-Stable tag: 3.0.4  
+Stable tag: 3.0.5  
 Requires PHP: 8.2  
 License: GPLv2 or later  
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -320,6 +320,9 @@ be. That class no longer exists, so the old snippet colours nothing.
 7. The Poll block in the editor: the preview is the real poll, and the sidebar picks which poll and whether to show the voting form or the result
 
 ## Changelog
+### 3.0.5
+* FIXED: `wp polls list` answered "No polls found." in every `--format` when there was nothing to list, so a script asking for JSON or a count got a sentence. JSON is now `[]`, a count is `0`, and CSV is its header row. The table still says it in words. Props trailwww-cell
+
 ### 3.0.4
 * FIXED: Security. The `polls/v1` REST API returned a scheduled poll, one whose start date has not arrived, to anyone who asked for its id: the question, the answers and their running totals. The front end never shows such a poll. A scheduled poll is now the same 404 as a missing one for anyone who cannot manage polls, and `is_open` no longer reports it as open.
 * NOTE: Tested up to WordPress 7.2.
