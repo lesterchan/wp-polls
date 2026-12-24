@@ -341,6 +341,30 @@ class WP_Polls_Migration_Schema_Test extends WP_Polls_TestCase {
 		);
 	}
 
+	/**
+	 * A site that deleted every poll gets a sample poll it can vote in.
+	 *
+	 * @return void
+	 */
+	public function test_the_sample_poll_keeps_its_answers_when_its_id_is_not_one() {
+		global $wpdb;
+
+		$wpdb->query( "DELETE FROM {$wpdb->pollsq}" );
+		$wpdb->query( "DELETE FROM {$wpdb->pollsa}" );
+		$wpdb->query( "ALTER TABLE {$wpdb->pollsq} AUTO_INCREMENT = 5000" );
+		WP_Polls_Options::set( 'latest_poll', 0 );
+
+		WP_Polls_Install::install();
+
+		$poll_id = (int) $wpdb->get_var( "SELECT pollq_id FROM {$wpdb->pollsq}" );
+		$answers = $wpdb->get_col( "SELECT polla_qid FROM {$wpdb->pollsa}" );
+
+		$this->assertSame( 5000, $poll_id, 'The sample poll takes the next id, not 1.' );
+		$this->assertCount( 5, $answers, 'All five sample answers are added.' );
+		$this->assertSame( array( $poll_id ), array_map( 'intval', array_values( array_unique( $answers ) ) ), 'And they belong to the sample poll.' );
+		$this->assertSame( $poll_id, WP_Polls_Options::get( 'latest_poll' ), 'The widget shows the sample poll as the latest one.' );
+	}
+
 	public function test_the_2_77_3_index_set_is_brought_forward() {
 		$this->create_2_77_3_tables();
 		$this->populate_legacy_data();

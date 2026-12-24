@@ -539,9 +539,10 @@ class WP_Polls_Install {
 		}
 		// A fresh install gets the sample poll; a reactivation already has
 		// rows and must not gain a duplicate.
-		$first_poll = $wpdb->get_var( "SELECT pollq_id FROM $wpdb->pollsq LIMIT 1" );
+		$sample_poll_id = 0;
+		$first_poll     = $wpdb->get_var( "SELECT pollq_id FROM $wpdb->pollsq LIMIT 1" );
 		if ( empty( $first_poll ) ) {
-			$insert_pollq = $wpdb->insert(
+			$inserted = $wpdb->insert(
 				$wpdb->pollsq,
 				array(
 					'pollq_question'  => __( 'How Is My Site?', 'wp-polls' ),
@@ -549,47 +550,26 @@ class WP_Polls_Install {
 				),
 				array( '%s', '%s' )
 			);
-			if ( $insert_pollq ) {
-				$wpdb->insert(
-					$wpdb->pollsa,
-					array(
-						'polla_qid'     => $insert_pollq,
-						'polla_answers' => __( 'Good', 'wp-polls' ),
-					),
-					array( '%d', '%s' )
+			if ( $inserted ) {
+				// Not always 1: deleting every poll leaves the counter where it was.
+				$sample_poll_id = (int) $wpdb->insert_id;
+				$answers        = array(
+					__( 'Good', 'wp-polls' ),
+					__( 'Excellent', 'wp-polls' ),
+					__( 'Bad', 'wp-polls' ),
+					__( 'Can Be Improved', 'wp-polls' ),
+					__( 'No Comments', 'wp-polls' ),
 				);
-				$wpdb->insert(
-					$wpdb->pollsa,
-					array(
-						'polla_qid'     => $insert_pollq,
-						'polla_answers' => __( 'Excellent', 'wp-polls' ),
-					),
-					array( '%d', '%s' )
-				);
-				$wpdb->insert(
-					$wpdb->pollsa,
-					array(
-						'polla_qid'     => $insert_pollq,
-						'polla_answers' => __( 'Bad', 'wp-polls' ),
-					),
-					array( '%d', '%s' )
-				);
-				$wpdb->insert(
-					$wpdb->pollsa,
-					array(
-						'polla_qid'     => $insert_pollq,
-						'polla_answers' => __( 'Can Be Improved', 'wp-polls' ),
-					),
-					array( '%d', '%s' )
-				);
-				$wpdb->insert(
-					$wpdb->pollsa,
-					array(
-						'polla_qid'     => $insert_pollq,
-						'polla_answers' => __( 'No Comments', 'wp-polls' ),
-					),
-					array( '%d', '%s' )
-				);
+				foreach ( $answers as $answer ) {
+					$wpdb->insert(
+						$wpdb->pollsa,
+						array(
+							'polla_qid'     => $sample_poll_id,
+							'polla_answers' => $answer,
+						),
+						array( '%d', '%s' )
+					);
+				}
 			}
 		}
 		// Options live in one row from 3.0.0 onward. Defaults come from
@@ -643,6 +623,11 @@ class WP_Polls_Install {
 		// Called here as well as on 'init' so that network activation upgrades
 		// every site while it is switched to.
 		self::upgrade();
+
+		// After the upgrade, whose migration may carry over an older latest poll.
+		if ( $sample_poll_id > 0 ) {
+			WP_Polls_Options::set( 'latest_poll', $sample_poll_id );
+		}
 
 		WP_Polls::cron_polls_place();
 	}
