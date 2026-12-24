@@ -76,10 +76,9 @@ class WP_Polls_Command extends WP_CLI_Command {
 		$format = isset( $assoc_args['format'] ) ? $assoc_args['format'] : 'table';
 		$polls  = WP_Polls_Poll::all( $status );
 
-		if ( empty( $polls ) ) {
-			// An empty result is not an error, so this stays on the success
-			// channel: `wp polls list --status=open` finding nothing is the
-			// answer to a reasonable question.
+		if ( 'table' === $format && empty( $polls ) ) {
+			// Finding no polls is an answer, not a failure. Other formats print
+			// their own empty output, for scripts.
 			WP_CLI::success( __( 'No polls found.', 'wp-polls' ) );
 
 			return;
