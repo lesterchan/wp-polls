@@ -123,6 +123,9 @@ class WP_Polls_Command extends WP_CLI_Command {
 	 *     # Show poll 3 and its answers.
 	 *     $ wp polls get 3
 	 *
+	 *     # Just the answers, for a script.
+	 *     $ wp polls get 3 --format=json
+	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Flags passed to the command.
 	 * @return void
@@ -132,7 +135,10 @@ class WP_Polls_Command extends WP_CLI_Command {
 
 		$format = isset( $assoc_args['format'] ) ? $assoc_args['format'] : 'table';
 
-		WP_CLI::log( removeslashes( $poll->pollq_question ) );
+		// Table only: a line above JSON or CSV makes it unparseable.
+		if ( 'table' === $format ) {
+			WP_CLI::log( removeslashes( $poll->pollq_question ) );
+		}
 
 		$rows = array();
 
@@ -145,9 +151,12 @@ class WP_Polls_Command extends WP_CLI_Command {
 		}
 
 		if ( empty( $rows ) ) {
+			// Warnings go to stderr, so this one is safe beside any format.
 			WP_CLI::warning( __( 'This poll has no answers, so nobody can vote in it.', 'wp-polls' ) );
 
-			return;
+			if ( 'table' === $format ) {
+				return;
+			}
 		}
 
 		$this->print_rows( $format, $rows, array( 'id', 'answer', 'votes' ) );

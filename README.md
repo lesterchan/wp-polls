@@ -322,6 +322,7 @@ be. That class no longer exists, so the old snippet colours nothing.
 ## Changelog
 ### 3.0.5
 * FIXED: `wp polls list` answered "No polls found." in every `--format` when there was nothing to list, so a script asking for JSON or a count got a sentence. JSON is now `[]`, a count is `0`, and CSV is its header row. The table still says it in words. Props trailwww-cell
+* FIXED: `wp polls get` printed the poll's question above its answers in every `--format`, so its JSON and CSV could not be parsed, and printed no `[]` or `0` for a poll with no answers. The question is now printed only above the table; `wp polls list --format=json` still includes it
 
 ### 3.0.4
 * FIXED: Security. The `polls/v1` REST API returned a scheduled poll, one whose start date has not arrived, to anyone who asked for its id: the question, the answers and their running totals. The front end never shows such a poll. A scheduled poll is now the same 404 as a missing one for anyone who cannot manage polls, and `is_open` no longer reports it as open.

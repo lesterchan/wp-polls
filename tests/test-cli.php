@@ -209,6 +209,44 @@ class WP_Polls_CLI_Test extends WP_Polls_TestCase {
 	}
 
 	/**
+	 * The question is a line for a person, so it stays out of the other formats.
+	 *
+	 * @return void
+	 */
+	public function test_get_prints_the_question_only_for_the_table() {
+		$poll_id = $this->make_poll( array( 'pollq_question' => 'Which one?' ), array( array( 'First', 3 ) ) );
+
+		foreach ( array( 'csv', 'json', 'count' ) as $format ) {
+			WP_CLI::$items = array();
+
+			$this->run_command( 'get', array( $poll_id ), array( 'format' => $format ) );
+
+			$this->assertCount( 1, $this->listed_rows(), "The answer is listed for {$format}." );
+			$this->assertEmpty( WP_CLI::$logs, "The question is not printed above the {$format} output." );
+		}
+	}
+
+	/**
+	 * A poll with no answers still gives a script something to parse.
+	 *
+	 * @return void
+	 */
+	public function test_get_with_no_answers_keeps_to_the_requested_format() {
+		$poll_id = $this->make_poll( array( 'pollq_question' => 'Answerless' ), array() );
+
+		foreach ( array( 'csv', 'json', 'count' ) as $format ) {
+			WP_CLI::$items    = array();
+			WP_CLI::$warnings = array();
+
+			$this->run_command( 'get', array( $poll_id ), array( 'format' => $format ) );
+
+			$this->assertSame( array(), $this->listed_rows(), "The formatter is given no rows for {$format}." );
+			$this->assertSame( $format, end( WP_CLI::$items )['format'], "And is asked for {$format}." );
+			$this->assertNotEmpty( WP_CLI::$warnings, "The warning is still given for {$format}." );
+		}
+	}
+
+	/**
 	 * An id that matches nothing stops the command.
 	 *
 	 * @return void
