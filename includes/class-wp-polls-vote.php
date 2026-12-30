@@ -322,67 +322,58 @@ class WP_Polls_Vote {
 	}
 
 	/**
-	 * Take the advisory lock guarding one poll's tally.
+	 * Name of the lock guarding one poll's votes.
 	 *
-	 * @param int $poll_id Poll being voted on.
-	 *
-	 * @return resource|false The held lock handle, or false when another
-	 *                        request holds it.
-	 */
-	public static function polls_acquire_lock( $poll_id ) {
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- An flock() advisory lock; WP_Filesystem abstracts over FTP and SSH and has no locking primitive.
-		$fp = fopen( self::polls_lock_file( $poll_id ), 'w+' );
-
-		if ( ! flock( $fp, LOCK_EX | LOCK_NB ) ) {
-			return false;
-		}
-
-		ftruncate( $fp, 0 );
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Writing the lock stamp through the handle flock() holds.
-		fwrite( $fp, microtime( true ) );
-
-		return $fp;
-	}
-
-	/**
-	 * Release the advisory lock and remove its file.
-	 *
-	 * @param resource|false $fp      What polls_acquire_lock() answered.
-	 * @param int            $poll_id Poll that was voted on.
-	 *
-	 * @return bool Whether there was a held lock to release.
-	 */
-	public static function polls_release_lock( $fp, $poll_id ) {
-		if ( is_resource( $fp ) ) {
-			fflush( $fp );
-			flock( $fp, LOCK_UN );
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Releasing the flock() handle; the file itself is removed with wp_delete_file().
-			fclose( $fp );
-			wp_delete_file( self::polls_lock_file( $poll_id ) );
-
-			return true;
-		}
-
-		return false;
-	}
-
-	/**
-	 * Path of the lock file guarding one poll's tally.
+	 * Lock names are shared by every database on the server, so the name carries
+	 * this site's database and prefix. Hashed because MySQL allows 64 characters.
 	 *
 	 * @param int $poll_id Poll being voted on.
 	 *
 	 * @return string
 	 */
-	public static function polls_lock_file( $poll_id ) {
-		/**
-		 * Filters the path of the advisory lock file guarding one poll's tally.
-		 *
-		 * @since 2.77.0
-		 *
-		 * @param string $path    Lock file path.
-		 * @param int    $poll_id Poll being voted on.
-		 */
-		return apply_filters( 'wp_polls_lock_file', get_temp_dir() . '/wp-blog-' . get_current_blog_id() . '-wp-polls-' . $poll_id . '.lock', $poll_id );
+	public static function lock_name( $poll_id ) {
+		global $wpdb;
+
+		return 'wp_polls_' . md5( DB_NAME . '|' . $wpdb->prefix . '|' . (int) $poll_id );
+	}
+
+	/**
+	 * Take the lock guarding one poll's votes, without waiting for it.
+	 *
+	 * A database lock rather than a file, so that every web server shares it.
+	 *
+	 * @param int $poll_id Poll being voted on.
+	 *
+	 * @return string|false The held lock's name, or false when another request
+	 *                      holds it.
+	 */
+	public static function acquire_lock( $poll_id ) {
+		global $wpdb;
+
+		$lock = self::lock_name( $poll_id );
+
+		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 0 )', $lock ) ) ) {
+			return false;
+		}
+
+		return $lock;
+	}
+
+	/**
+	 * Release the lock guarding one poll's votes.
+	 *
+	 * @param string|false $lock What acquire_lock() answered.
+	 *
+	 * @return bool Whether there was a held lock to release.
+	 */
+	public static function release_lock( $lock ) {
+		global $wpdb;
+
+		if ( ! is_string( $lock ) || '' === $lock ) {
+			return false;
+		}
+
+		return 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', $lock ) );
 	}
 
 	/**
@@ -398,8 +389,6 @@ class WP_Polls_Vote {
 	 *                                  the visitor has already voted.
 	 */
 	public static function vote_poll_process( $poll_id, $poll_aid_array = array() ) {
-		global $wpdb, $user_identity, $user_ID;
-
 		/**
 		 * Fires when a vote is about to be recorded, before any guard has run.
 		 *
@@ -407,12 +396,41 @@ class WP_Polls_Vote {
 		 */
 		do_action( 'wp_polls_vote_poll' );
 
-		// Acquire lock.
-		$fp_lock = self::polls_acquire_lock( $poll_id );
-		if ( false === $fp_lock ) {
+		$lock = self::acquire_lock( $poll_id );
+		if ( false === $lock ) {
 			/* translators: %s: The poll ID. */
 			throw new InvalidArgumentException( esc_html( sprintf( __( 'Unable to obtain lock for Poll ID #%s', 'wp-polls' ), $poll_id ) ) );
 		}
+
+		// A refused vote throws, and has to give the lock back as well.
+		try {
+			$poll_aid_array = self::record_vote( $poll_id, $poll_aid_array );
+		} finally {
+			self::release_lock( $lock );
+		}
+
+		/**
+		 * Fires once a vote has been recorded and the lock released.
+		 *
+		 * @since 2.70.0
+		 */
+		do_action( 'wp_polls_vote_poll_success' );
+
+		return WP_Polls_Display::display_pollresult( $poll_id, $poll_aid_array, false );
+	}
+
+	/**
+	 * Check and store one vote, with the poll's lock already held.
+	 *
+	 * @param int   $poll_id        Poll being voted on.
+	 * @param int[] $poll_aid_array Answer ids the visitor chose.
+	 *
+	 * @return int[] The answer ids that were counted.
+	 *
+	 * @throws InvalidArgumentException When the vote is refused.
+	 */
+	private static function record_vote( $poll_id, $poll_aid_array ) {
+		global $wpdb, $user_identity, $user_ID;
 
 		$polla_aids = $wpdb->get_col( $wpdb->prepare( "SELECT polla_aid FROM $wpdb->pollsa WHERE polla_qid = %d", $poll_id ) );
 		$is_real    = count( array_intersect( $poll_aid_array, $polla_aids ) ) === count( $poll_aid_array );
@@ -611,17 +629,7 @@ class WP_Polls_Vote {
 			}
 		}
 
-		// Release lock.
-		self::polls_release_lock( $fp_lock, $poll_id );
-
-		/**
-		 * Fires once a vote has been recorded and the lock released.
-		 *
-		 * @since 2.70.0
-		 */
-		do_action( 'wp_polls_vote_poll_success' );
-
-		return WP_Polls_Display::display_pollresult( $poll_id, $poll_aid_array, false );
+		return $poll_aid_array;
 	}
 
 	/**

@@ -8,9 +8,10 @@
 /**
  * The last entry points without coverage of their own.
  *
- * @covers WP_Polls_Vote::polls_acquire_lock
- * @covers WP_Polls_Vote::polls_release_lock
- * @covers WP_Polls_Vote::polls_lock_file
+ * @covers WP_Polls_Vote::acquire_lock
+ * @covers WP_Polls_Vote::release_lock
+ * @covers WP_Polls_Vote::lock_name
+ * @covers WP_Polls_Vote::vote_poll_process
  * @covers WP_Polls_Install::activate
  * @covers WP_Polls::scripts
  */
@@ -35,140 +36,94 @@ class WP_Polls_Internals_Test extends WP_Polls_TestCase {
 		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
 	}
 
-	/**
-	 * Tear down.
-	 *
-	 * @return void
-	 */
-	public function tear_down() {
-		foreach ( glob( get_temp_dir() . '/wp-blog-*-wp-polls-*.lock' ) as $stale ) {
-			wp_delete_file( $stale );
-		}
-		parent::tear_down();
-	}
-
 	// --- the vote lock ----------------------------------------------------
 
 	/**
-	 * The lock file is named per site and per poll.
+	 * The lock is named per site and per poll, within MySQL's limit.
 	 *
-	 * Two polls sharing one lock would serialise unrelated votes, and two sites
-	 * sharing one would do it across a whole network.
-	 *
-	 * @return void
-	 */
-	public function test_lock_files_are_named_per_site_and_poll() {
-		$first  = WP_Polls_Vote::polls_lock_file( 1 );
-		$second = WP_Polls_Vote::polls_lock_file( 2 );
-
-		$this->assertNotSame( $first, $second, 'Two polls get two lock files.' );
-		$this->assertStringContainsString( 'wp-blog-' . get_current_blog_id() . '-', $first, 'Named for the site.' );
-		$this->assertStringContainsString( '-wp-polls-1.lock', $first, 'And the poll.' );
-		$this->assertStringStartsWith( get_temp_dir(), $first, 'Written to the temporary directory rather than into the plugin.' );
-	}
-
-	/**
-	 * The lock path is filterable.
+	 * The server shares lock names between every database on it, so a name built
+	 * from ids alone would let one site refuse another's votes.
 	 *
 	 * @return void
 	 */
-	public function test_lock_file_is_filterable() {
-		add_filter(
-			'wp_polls_lock_file',
-			static function ( $path, $poll_id ) {
-				unset( $path );
-				return '/tmp/custom-' . $poll_id . '.lock';
-			},
-			10,
-			2
-		);
+	public function test_lock_names_are_unique_per_site_and_poll() {
+		global $wpdb;
 
-		$this->assertSame( '/tmp/custom-9.lock', WP_Polls_Vote::polls_lock_file( 9 ), 'The lock file is filterable.' );
+		$first = WP_Polls_Vote::lock_name( 1 );
+
+		$this->assertSame( $first, WP_Polls_Vote::lock_name( 1 ), 'Every request for one poll asks for the same lock.' );
+		$this->assertNotSame( $first, WP_Polls_Vote::lock_name( 2 ), 'Two polls get two locks.' );
+		$this->assertStringStartsWith( 'wp_polls_', $first, 'Named for the plugin.' );
+		$this->assertLessThanOrEqual( 64, strlen( $first ), 'MySQL refuses a longer name.' );
+
+		$prefix       = $wpdb->prefix;
+		$wpdb->prefix = 'another_site_';
+		$other        = WP_Polls_Vote::lock_name( 1 );
+		$wpdb->prefix = $prefix;
+
+		$this->assertNotSame( $first, $other, 'Two sites on one database server get two locks.' );
 	}
 
 	/**
-	 * Acquiring the lock creates the file and hands back a handle.
+	 * Only one connection holds the lock, and the next one gets it on release.
 	 *
 	 * @return void
 	 */
-	public function test_acquiring_the_lock_creates_the_file() {
-		$handle = WP_Polls_Vote::polls_acquire_lock( 1 );
+	public function test_the_lock_is_exclusive_until_released() {
+		$other = $this->other_connection();
+		$name  = WP_Polls_Vote::lock_name( 1 );
+		$lock  = WP_Polls_Vote::acquire_lock( 1 );
 
-		$this->assertIsResource( $handle, 'Acquiring the lock hands back an open handle.' );
-		$this->assertFileExists( WP_Polls_Vote::polls_lock_file( 1 ), 'Acquiring the lock creates the lock file.' );
+		$this->assertSame( $name, $lock, 'Acquiring the lock hands back its name.' );
+		$this->assertSame( '0', $this->take_lock( $other, $name ), 'A second visitor is refused while it is held.' );
 
-		WP_Polls_Vote::polls_release_lock( $handle, 1 );
+		$this->assertTrue( WP_Polls_Vote::release_lock( $lock ), 'Releasing a held lock reports success.' );
+		$this->assertSame( '1', $this->take_lock( $other, $name ), 'And the next visitor can have it.' );
+		$this->assertFalse( WP_Polls_Vote::acquire_lock( 1 ), 'Which refuses everybody else in turn.' );
+
+		$other->close();
 	}
 
 	/**
-	 * Releasing the lock closes the handle and removes the file.
-	 *
-	 * A lock file left behind is harmless, but one left *locked* would refuse
-	 * every later vote on that poll for the life of the process.
+	 * Releasing a lock that was never taken reports failure.
 	 *
 	 * @return void
 	 */
-	public function test_releasing_the_lock_removes_the_file() {
-		$handle = WP_Polls_Vote::polls_acquire_lock( 1 );
-		$path   = WP_Polls_Vote::polls_lock_file( 1 );
-
-		$this->assertTrue( WP_Polls_Vote::polls_release_lock( $handle, 1 ), 'Releasing a held lock reports success.' );
-		$this->assertFileDoesNotExist( $path, 'Releasing the lock removes the file rather than leaving it behind.' );
+	public function test_releasing_a_lock_that_is_not_held_is_refused() {
+		$this->assertFalse( WP_Polls_Vote::release_lock( false ), 'The answer to a refused acquire is not a lock.' );
+		$this->assertFalse( WP_Polls_Vote::release_lock( '' ), 'Nor is an empty name.' );
+		$this->assertFalse( WP_Polls_Vote::release_lock( WP_Polls_Vote::lock_name( 1 ) ), 'Nor is a lock nobody took.' );
 	}
 
 	/**
-	 * Releasing something that is not a handle reports failure.
-	 *
-	 * @return void
-	 */
-	public function test_releasing_a_non_handle_is_refused() {
-		$this->assertFalse( WP_Polls_Vote::polls_release_lock( false, 1 ), 'Releasing something that is not a handle is refused rather than fatal.' );
-		$this->assertFalse( WP_Polls_Vote::polls_release_lock( null, 1 ), 'Releasing null is refused rather than fatal.' );
-	}
-
-	/**
-	 * A second holder of the same lock is turned away, not blocked.
-	 *
-	 * This is the whole point of the mutex: the second concurrent vote on a
-	 * poll has to fail fast rather than wait, so LOCK_NB has to stay. Opening
-	 * the file again in the same process shares the lock, so the contending
-	 * attempt is made against a separate handle.
-	 *
-	 * @return void
-	 */
-	public function test_a_contending_lock_fails_fast() {
-		$path = WP_Polls_Vote::polls_lock_file( 1 );
-
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Taking a second flock() on the lock file is the only way to simulate a concurrent voter from one process.
-		$holder = fopen( $path, 'w+' );
-		$this->assertTrue( flock( $holder, LOCK_EX | LOCK_NB ), 'The fixture really does hold the lock, or the contention below is not contention.' );
-
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Taking a second flock() on the lock file is the only way to simulate a concurrent voter from one process.
-		$contender = fopen( $path, 'w+' );
-		$this->assertFalse( flock( $contender, LOCK_EX | LOCK_NB ), 'the lock was not exclusive' );
-
-		flock( $holder, LOCK_UN );
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Releasing the flock() taken above.
-		fclose( $holder );
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Releasing the flock() taken above.
-		fclose( $contender );
-	}
-
-	/**
-	 * The lock is taken and given back around a real vote.
+	 * A counted vote and a refused one both give the lock back.
 	 *
 	 * @return void
 	 */
 	public function test_voting_leaves_no_lock_behind() {
 		$poll_id = $this->make_poll();
 		$answers = $this->answer_ids( $poll_id );
+		$name    = WP_Polls_Vote::lock_name( $poll_id );
 
 		WP_Polls_Options::set( 'allow_to_vote', 2 );
-		WP_Polls_Options::set( 'check_method', 0 );
+		WP_Polls_Options::set( 'check_method', 2 );
 
 		WP_Polls_Vote::vote_poll_process( $poll_id, array( $answers[0] ) );
 
-		$this->assertFileDoesNotExist( WP_Polls_Vote::polls_lock_file( $poll_id ), 'A completed vote leaves no lock file behind.' );
+		$other = $this->other_connection();
+		$this->assertSame( '1', $this->take_lock( $other, $name ), 'A counted vote gives the lock back.' );
+		$other->close();
+
+		try {
+			WP_Polls_Vote::vote_poll_process( $poll_id, array( $answers[0] ) );
+			$this->fail( 'the second vote was not refused' );
+		} catch ( InvalidArgumentException $e ) {
+			$this->assertStringContainsString( 'Already Voted', $e->getMessage(), 'Refused by the repeat check, not by the lock.' );
+		}
+
+		$other = $this->other_connection();
+		$this->assertSame( '1', $this->take_lock( $other, $name ), 'A refused vote gives it back as well.' );
+		$other->close();
 	}
 
 	/**
@@ -177,33 +132,55 @@ class WP_Polls_Internals_Test extends WP_Polls_TestCase {
 	 * @return void
 	 */
 	public function test_a_vote_that_cannot_lock_is_refused() {
+		global $wpdb;
+
 		$poll_id = $this->make_poll();
 		$answers = $this->answer_ids( $poll_id );
 
 		WP_Polls_Options::set( 'allow_to_vote', 2 );
 		WP_Polls_Options::set( 'check_method', 0 );
 
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Taking a second flock() on the lock file is the only way to simulate a concurrent voter from one process.
-		$holder = fopen( WP_Polls_Vote::polls_lock_file( $poll_id ), 'w+' );
-		flock( $holder, LOCK_EX | LOCK_NB );
+		$other = $this->other_connection();
+		$this->take_lock( $other, WP_Polls_Vote::lock_name( $poll_id ) );
 
 		try {
 			WP_Polls_Vote::vote_poll_process( $poll_id, array( $answers[0] ) );
 			$this->fail( 'the vote was not refused' );
 		} catch ( InvalidArgumentException $e ) {
-			$this->assertStringContainsString( (string) $poll_id, $e->getMessage(), 'The failure names the poll that could not be locked.' );
+			$this->assertStringContainsString( 'Unable to obtain lock for Poll ID #' . $poll_id, $e->getMessage(), 'The failure names the poll that could not be locked.' );
 		} finally {
-			flock( $holder, LOCK_UN );
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Releasing the flock() taken above.
-			fclose( $holder );
+			$other->close();
 		}
 
-		global $wpdb;
 		$this->assertSame(
 			0,
 			(int) $wpdb->get_var( $wpdb->prepare( "SELECT pollq_totalvotes FROM {$wpdb->pollsq} WHERE pollq_id = %d", $poll_id ) ),
 			'And no vote was counted.'
 		);
+	}
+
+	/**
+	 * A second database connection, which is what another request has.
+	 *
+	 * MySQL lets one connection take the same lock twice, so contention cannot be
+	 * shown on $wpdb alone.
+	 *
+	 * @return wpdb
+	 */
+	private function other_connection() {
+		return new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+	}
+
+	/**
+	 * Try to take a named lock on a given connection.
+	 *
+	 * @param wpdb   $connection Connection to take it on.
+	 * @param string $name       Lock name.
+	 *
+	 * @return string|null '1' when taken, '0' when another connection holds it.
+	 */
+	private function take_lock( $connection, $name ) {
+		return $connection->get_var( $connection->prepare( 'SELECT GET_LOCK( %s, 0 )', $name ) );
 	}
 
 	// --- activation -------------------------------------------------------

@@ -709,30 +709,6 @@ parameters:
 			path: includes/class-wp-polls-vote.php
 
 		-
-			message: '#^Parameter \#1 \$stream of function flock expects resource, resource\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/class-wp-polls-vote.php
-
-		-
-			message: '#^Parameter \#1 \$stream of function ftruncate expects resource, resource\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/class-wp-polls-vote.php
-
-		-
-			message: '#^Parameter \#1 \$stream of function fwrite expects resource, resource\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/class-wp-polls-vote.php
-
-		-
-			message: '#^Parameter \#2 \$data of function fwrite expects string, float given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/class-wp-polls-vote.php
-
-		-
 			message: '#^Parameter \#3 \$args of function wp_die expects array\{response\?\: int, link_url\?\: string, link_text\?\: string, back_link\?\: bool, text_direction\?\: string, charset\?\: string, code\?\: string, exit\?\: bool\}\|int, array\{response\: null\} given\.$#'
 			identifier: argument.type
 			count: 3

@@ -321,6 +321,8 @@ be. That class no longer exists, so the old snippet colours nothing.
 
 ## Changelog
 ### 3.0.5
+* CHANGED: The `wp_polls_lock_file` filter is gone, because there is no longer a lock file for it to move
+* FIXED: Security. Votes arriving on a poll at the same moment could get past the repeat-vote check, so one IP address or user could have two votes counted. It was rare on a single web server and easy on a site running several, because the lock that takes votes one at a time was a file in each server's temporary folder. The lock is now held in the database. Props Javan Rasokat
 * FIXED: `wp polls list` answered "No polls found." in every `--format` when there was nothing to list, so a script asking for JSON or a count got a sentence. JSON is now `[]`, a count is `0`, and CSV is its header row. The table still says it in words. Props trailwww-cell
 * FIXED: `wp polls get` printed the poll's question above its answers in every `--format`, so its JSON and CSV could not be parsed, and printed no `[]` or `0` for a poll with no answers. The question is now printed only above the table; `wp polls list --format=json` still includes it
 * FIXED: Reactivating the plugin after deleting every poll added the sample poll without its answers, because they were attached to poll 1 whatever ID the sample poll was given. It now has its answers and is set as the latest poll
@@ -417,6 +419,10 @@ be. That class no longer exists, so the old snippet colours nothing.
 * FIXED: The "maximum number of choices allowed" alert ended in a trailing space inside the translated string, and the script added a space of its own -- so the number was preceded by two. The space belongs to the script, which is the same in every language
 
 ## Upgrade Notice
+
+### 3.0.5
+
+Security fix: votes sent at the same moment could get past the repeat-vote check.
 
 ### 3.0.4
 
